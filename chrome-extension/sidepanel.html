@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>效易工作台 · 北森考勤与AI助手</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-box">效</div>
+        <div>
+          <div class="brand-title">效易工作台</div>
+          <div class="brand-sub">
+            <span class="status-dot" id="beisenDot"></span>
+            <span id="userBadge">正在连接北森...</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="ai-pill" id="openSettingsBtn" title="配置 AI 大模型">
+          <span class="dot" id="aiStatusDot"></span>
+          <span id="aiStatusText">待配置模型</span>
+          <span style="font-size:10px;opacity:0.7;">▾</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 模块导航栏 -->
+    <nav class="module-tabs" id="moduleTabs">
+      <button class="tab-btn active" data-tab="attendance">📅 考勤冲刺</button>
+      <button class="tab-btn" data-tab="yearly">📊 月度趋势</button>
+      <button class="tab-btn" data-tab="assistant">💬 AI 助手</button>
+      <button class="tab-btn" data-tab="toolbox">➕ 工具箱</button>
+    </nav>
+
+    <!-- 主内容滚动区 -->
+    <main class="main-body">
+      <!-- 未登录北森提示卡片 -->
+      <section class="auth-card hidden" id="authCard">
+        <div class="auth-icon">🔐</div>
+        <h3>尚未登录北森系统</h3>
+        <p>点击下方按钮在左侧网页登录一次北森（扫码或 SSO），<strong>登录成功后本侧边栏会自动感知并同步数据</strong>，无需手动复制任何信息。</p>
+        <div class="auth-steps">
+          <span>① 点击打开北森</span>
+          <span>→</span>
+          <span>② 网页扫码/免登</span>
+          <span>→</span>
+          <span>③ 右侧自动出看板</span>
+        </div>
+        <div class="auth-actions">
+          <a href="https://www.italent.cn" target="_blank" class="btn btn-primary" id="goLoginBtn">🚀 去登录北森（自动监听同步）</a>
+          <button class="btn btn-secondary" id="retryAuthBtn">手动刷新</button>
+        </div>
+        <div class="auth-polling-tip hidden" id="authPollingTip">
+          <span class="pulse-dot"></span> 正在等待你在左侧标签页完成登录，登录完成后将自动跳转...
+        </div>
+      </section>
+
+      <!-- 模块 1：考勤与 AI 冲刺规划 -->
+      <section class="tab-panel" id="panel-attendance">
+        <div class="toolbar-row">
+          <div class="month-picker-wrap">
+            <label for="monthInput">考勤月份：</label>
+            <input type="month" id="monthInput" />
+          </div>
+          <button class="btn btn-ghost btn-sm" id="refreshBtn">↻ 同步最新打卡</button>
+        </div>
+
+        <!-- 异常警告横幅 -->
+        <div class="alert-banner hidden" id="anomalyBanner"></div>
+
+        <!-- 核心双卡看板（清爽无公式） -->
+        <div class="kpi-grid" id="kpiGrid">
+          <div class="kpi-card highlight">
+            <div class="kpi-label">★ 当前考勤值</div>
+            <div class="kpi-value" id="kpiAvg">--</div>
+            <div class="kpi-foot" id="kpiBriefSub">加载中...</div>
+          </div>
+          <div class="kpi-card today-side-card" id="todayCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="kpi-label">今日实时</span>
+              <span class="badge badge-blue" id="todayStatusBadge">读取中</span>
+            </div>
+            <div style="margin:4px 0;">
+              <div class="today-main-punch" id="todayPunchText">--</div>
+              <div class="today-sub-punch" id="todaySwipesText"></div>
+            </div>
+            <div class="today-ok-foot" id="monthHealthFoot">正在核对异常...</div>
+          </div>
+        </div>
+
+        <!-- 个人目标冲刺规划（AI 优先 / 底层公式兜底） -->
+        <div class="planner-card" id="plannerCard">
+          <div class="planner-header">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="planner-title">🎯 目标冲刺排班建议</span>
+              <span class="engine-tag" id="planEngineTag">智能速算</span>
+            </div>
+            <div class="target-input-group">
+              <label for="targetInput">目标</label>
+              <input type="number" id="targetInput" step="0.05" min="8" max="18" value="12.20" />
+            </div>
+          </div>
+
+          <!-- 统一规划结果展示框（富文本排版渲染） -->
+          <div class="plan-result-box md-content" id="planResultBox">正在计算达标方案...</div>
+
+          <!-- 个性化补充输入行 -->
+          <div class="ai-prompt-row" style="margin-top:9px;">
+            <input
+              type="text"
+              id="customNoteInput"
+              placeholder="有特殊安排？如：周五20:30走、某天请假，回车重排..."
+            />
+            <button class="btn btn-primary btn-sm" id="askAiPlanBtn">✨ 定制</button>
+          </div>
+        </div>
+
+        <!-- 底部折叠区 1：每日打卡明细（默认隐藏） -->
+        <div class="section-card">
+          <button class="collapse-trigger" id="toggleDetailsBtn" type="button">
+            <span id="detailsTitleText">📋 查看每日打卡明细</span>
+            <span class="collapse-arrow" id="detailsArrow">展开 ▾</span>
+          </button>
+
+          <div class="details-collapsible hidden" id="detailsBodyWrap">
+            <div class="details-subbar">
+              <span>倒序展示当月记录</span>
+              <label class="toggle-inline">
+                <input type="checkbox" id="hideRestEmptyToggle" />
+                <span>隐藏无打卡休息日</span>
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>首/末卡</th>
+                    <th>时长</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="dailyTableBody">
+                  <tr><td colspan="4" class="empty-cell">正在拉取考勤明细...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部折叠区 2：计算公式与考勤规则（默认隐藏） -->
+        <div class="section-card">
+          <button class="collapse-trigger" id="toggleRulesBtn" type="button">
+            <span>📖 计算公式与考勤规则说明</span>
+            <span class="collapse-arrow" id="rulesArrow">展开 ▾</span>
+          </button>
+          <div class="rules-collapsible hidden" id="rulesBodyWrap">
+            <div class="rules-cur-breakdown" id="rulesCurrentBreakdown"></div>
+            <div class="rules-doc">
+              <div><strong>官方公式：考勤值 = H ÷ D + W ÷ N</strong></div>
+              <ul>
+                <li><strong>H（月工作时长）</strong>：正常满勤工作日累计时长（<code>末卡 - 首卡</code> 全工时，含午休 1 小时）。</li>
+                <li><strong>D（实际考勤日）</strong>：有正常满勤考勤记录的工作日数。</li>
+                <li><strong>W（周六工时）</strong>：非调休周六加班时长，<strong>单日满 4 小时才计入</strong>。</li>
+                <li><strong>N（月工作日）</strong>：本月周一至周五应出勤工作日数（调休按北森配置）。</li>
+                <li><strong>补充规则</strong>：周日加班不计入 W 也不加分；当天请假满 2 小时及以上按全天请假处理（与异常考勤一样按 0 工时计，不计入 D）。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模块 2：年度各月均值趋势对比 -->
+      <section class="tab-panel hidden" id="panel-yearly">
+        <div class="toolbar-row">
+          <div style="font-weight:700;font-size:13px;">📈 <span id="yearlyTitle">今年各月考勤值对比</span></div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-secondary btn-sm hidden" id="aiYearlyReviewBtn">🤖 AI 复盘</button>
+            <button class="btn btn-primary btn-sm" id="loadYearlyBtn">↻ 拉取全年汇总</button>
+          </div>
+        </div>
+        <div id="yearlySummaryBox" class="yearly-box">
+          <div class="empty-hint">点击右上角「拉取全年汇总」，自动并发计算今年 1 月至今各月考勤值趋势。</div>
+        </div>
+      </section>
+
+      <!-- 模块 3：通用 AI 随身助手 -->
+      <section class="tab-panel hidden" id="panel-assistant">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div class="quick-chips" style="flex:1;">
+            <button class="chip" data-prompt="结合我本月的实时考勤数据，帮我给出最省精力的月底收官排班建议。">📊 月底收官排班</button>
+            <button class="chip" data-prompt="我下个月想请假办点事，按我们公司的规则怎么请假最不影响考勤值？">🏖️ 请假最优测算</button>
+            <button class="chip" data-prompt="帮我生成一份结构清晰的前端开发本周工作周报模板（含重点交付、技术优化与下周计划）。">📝 生成本周周报</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="clearChatBtn" title="清空当前会话">清空</button>
+        </div>
+
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-bubble assistant md-content">你好！我是效易 AI 助手，已自动关联你的北森实时考勤数据。你可以直接问我排班、请假测算，或使用日常研发提效对话。</div>
+        </div>
+
+        <div class="chat-input-bar">
+          <textarea id="chatInput" rows="2" placeholder="输入问题（Enter 发送，Shift+Enter 换行）..."></textarea>
+          <button class="btn btn-primary" id="sendChatBtn">发送</button>
+        </div>
+      </section>
+
+      <!-- 模块 4：工具箱（仅展示已上线工具） -->
+      <section class="tab-panel hidden" id="panel-toolbox">
+        <div class="toolbox-grid" style="grid-template-columns: 1fr;">
+          <div class="tool-tile active-tile" data-jump="attendance">
+            <div class="tool-tile-head"><span>📅 北森考勤冲刺</span><span class="badge badge-ok">已上线</span></div>
+            <p>自动同步北森打卡数据，核算官方考勤值并智能生成月底冲刺排班建议。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- AI 大模型设置底部抽屉 -->
+    <div class="modal-backdrop hidden" id="settingsModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h3>⚙️ 配置 AI 大模型（一次配置，全功能通用）</h3>
+          <button class="icon-close" id="closeSettingsBtn">✕</button>
+        </div>
+        <div class="modal-info-banner">
+          💡 配置后即可开启 <strong>AI 个性化冲刺排班</strong>、<strong>请假最优测算</strong> 及后续所有团队 AI 提效工具。密钥仅保存在你本机浏览器。
+        </div>
+
+        <div class="preset-row">
+          <div style="width:100%;margin-bottom:2px;">一键选择服务商预设：</div>
+          <button class="preset-btn" data-preset="ark">公司内网 / 火山方舟</button>
+          <button class="preset-btn" data-preset="deepseek">DeepSeek 官方</button>
+          <button class="preset-btn" data-preset="silicon">硅基流动 / 通义</button>
+          <button class="preset-btn" data-preset="openai">OpenAI 兼容</button>
+        </div>
+
+        <div class="form-group">
+          <label>接口地址 (Base URL)</label>
+          <input type="text" id="cfgBaseUrl" placeholder="例如 https://api.deepseek.com/v1" />
+        </div>
+        <div class="form-group">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>API Key</span>
+            <button type="button" class="link-btn" id="toggleKeyVisBtn">显示密钥</button>
+          </label>
+          <input type="password" id="cfgApiKey" placeholder="sk-...（若内网免鉴权网关可留空）" />
+        </div>
+        <div class="form-group">
+          <label>模型名称 / Endpoint ID</label>
+          <input type="text" id="cfgModel" placeholder="例如 deepseek-chat 或 ep-2026xxxx" />
+        </div>
+
+        <div class="test-status hidden" id="cfgTestStatus"></div>
+
+        <div class="modal-foot">
+          <button class="btn btn-secondary" id="testLlmBtn">⚡ 测试连通性</button>
+          <button class="btn btn-primary" id="saveLlmBtn">保存并开启 AI</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

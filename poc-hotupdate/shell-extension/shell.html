@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>薄壳容器</title>
+  <style>
+    html, body, iframe {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      border: none; overflow: hidden; background: #f4f6fb;
+    }
+  </style>
+</head>
+<body>
+  <!-- 壳内仅嵌一个指向远程站点的全屏 iframe，所有界面与业务均由远程实时下发 -->
+  <iframe id="remoteFrame" src="http://127.0.0.1:8788/"></iframe>
+  <script src="bridge.js"></script>
+</body>
+</html>

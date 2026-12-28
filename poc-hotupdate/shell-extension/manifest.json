@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "【热更验证PoC】薄壳桥接插件 v1.0",
+  "version": "1.0.0",
+  "description": "验证薄壳插件 + 远程页面热更新架构：壳永不更新，UI与新功能由远程服务实时热更。",
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "cookies",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "https://italent.cn/*",
+    "https://*.italent.cn/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src 'self' http://127.0.0.1:8788 https://* http://*;"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "shell.html"
+  },
+  "action": {
+    "default_title": "打开热更新验证侧边栏"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "appVersion": "1.8.60",
+  "minShellVersion": "1.3.0",
+  "downloadUrl": "https://ailearning.top/plugin/",
+  "changelog": "全面优化冷启动与重开速度：APP_READY 提前收起遮罩、延迟加载外部分析 SDK、init 并行化、按需同步北森、考勤快照秒开、SW 节流与移除二次强刷、启用 stale-while-revalidate 缓存"
+}

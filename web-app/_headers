@@ -1,0 +1,18 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/index.html
+  Cache-Control: public, max-age=60, stale-while-revalidate=86400
+
+/version.json
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/styles.css
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+
+/src/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400

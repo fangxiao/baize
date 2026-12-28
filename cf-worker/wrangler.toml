@@ -1,0 +1,13 @@
+name = "xiaoyi-plugin-router"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "ailearning.top/plugin", zone_name = "ailearning.top" },
+  { pattern = "ailearning.top/plugin/*", zone_name = "ailearning.top" }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "baize-analytics"
+database_id = "a7686579-69b2-49a3-b507-b415ab9a2783"

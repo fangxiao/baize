@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>白泽 · 随身效率工具箱</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部隐藏的配置按钮占位（未来放开自定义模型时自动显示） -->
+    <header class="topbar hidden" id="topbarWrap">
+      <div></div>
+      <div class="topbar-actions">
+        <button class="ai-pill hidden" id="openSettingsBtn" title="配置 AI 大模型">
+          <span class="dot" id="aiStatusDot"></span>
+          <span id="aiStatusText">待配置模型</span>
+          <span style="font-size:10px;opacity:0.7;">▾</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 动态模块导航栏（左侧随当前工具变化，右侧固定为 AI 助手 + 工具箱） -->
+    <nav class="module-tabs" id="moduleTabs"></nav>
+
+    <!-- 壳版本强制/推荐升级提示条（默认隐藏，仅当本地薄壳低于 minShellVersion 时自动弹出） -->
+    <div class="shell-upgrade-bar hidden" id="shellUpgradeBar">
+      <span id="shellUpgradeText">🔔 发现底层新能力，建议升级插件壳</span>
+      <a href="#" target="_blank" id="shellUpgradeLink" class="link-btn" style="color:#b45309;">下载更新 →</a>
+    </div>
+
+    <!-- 主内容滚动区 -->
+    <main class="main-body">
+      <!-- 未登录北森提示卡片 -->
+      <section class="auth-card hidden" id="authCard">
+        <div class="auth-icon">🔐</div>
+        <h3>尚未登录北森系统</h3>
+        <p>点击下方按钮在左侧网页登录一次北森（扫码或 SSO），<strong>登录成功后本侧边栏会自动感知并同步数据</strong>，无需手动复制任何信息。</p>
+        <div class="auth-steps">
+          <span>① 点击打开北森</span>
+          <span>→</span>
+          <span>② 网页扫码/免登</span>
+          <span>→</span>
+          <span>③ 右侧自动出看板</span>
+        </div>
+        <div class="auth-actions">
+          <a href="https://www.italent.cn" target="_blank" class="btn btn-primary" id="goLoginBtn">🚀 去登录北森（自动监听同步）</a>
+          <button class="btn btn-secondary" id="retryAuthBtn">手动刷新</button>
+        </div>
+        <div class="auth-polling-tip hidden" id="authPollingTip">
+          <span class="pulse-dot"></span> 正在等待你在左侧标签页完成登录，登录完成后将自动跳转...
+        </div>
+      </section>
+
+      <!-- 模块 1：考勤与 AI 冲刺规划 -->
+      <section class="tab-panel" id="panel-attendance">
+        <div class="feishu-subtabs" style="grid-template-columns: repeat(2, 1fr);">
+          <button class="feishu-subtab active" data-att-sub="attendance">📅 当月冲刺</button>
+          <button class="feishu-subtab" data-att-sub="yearly">📊 年度趋势</button>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="month-picker-wrap">
+            <label for="monthInput">考勤月份：</label>
+            <input type="month" id="monthInput" />
+          </div>
+          <button class="btn btn-ghost btn-sm" id="refreshBtn">↻ 同步最新打卡</button>
+        </div>
+
+        <!-- 北森待我审批提醒卡片 -->
+        <div class="beisen-todo-card hidden" id="beisenTodoBanner"></div>
+
+        <!-- 异常警告横幅 -->
+        <div class="alert-banner hidden" id="anomalyBanner"></div>
+
+        <!-- 核心双卡看板（清爽无公式） -->
+        <div class="kpi-grid" id="kpiGrid">
+          <div class="kpi-card highlight">
+            <div class="kpi-label">★ 当前考勤值</div>
+            <div class="kpi-value" id="kpiAvg">--</div>
+            <div class="kpi-foot" id="kpiBriefSub">加载中...</div>
+          </div>
+          <div class="kpi-card today-side-card" id="todayCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="kpi-label">今日实时</span>
+              <span class="badge badge-blue" id="todayStatusBadge">读取中</span>
+            </div>
+            <div style="margin:4px 0;">
+              <div class="today-main-punch" id="todayPunchText">--</div>
+              <div class="today-sub-punch" id="todaySwipesText"></div>
+            </div>
+            <div class="today-ok-foot" id="monthHealthFoot">正在核对异常...</div>
+          </div>
+        </div>
+
+        <!-- 个人目标冲刺规划（AI 优先 / 底层公式兜底） -->
+        <div class="planner-card" id="plannerCard">
+          <div class="planner-header">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="planner-title">🎯 目标冲刺排班建议</span>
+              <span class="engine-tag" id="planEngineTag">智能速算</span>
+            </div>
+            <div class="target-input-group">
+              <label for="targetInput">目标</label>
+              <input type="number" id="targetInput" step="0.05" min="8" max="18" value="11.00" />
+            </div>
+          </div>
+
+          <!-- 统一规划结果展示框（富文本排版渲染） -->
+          <div class="plan-result-box md-content" id="planResultBox">正在计算达标方案...</div>
+
+          <!-- 个性化补充输入行 -->
+          <div class="ai-prompt-row" style="margin-top:9px;">
+            <input
+              type="text"
+              id="customNoteInput"
+              placeholder="有特殊安排？如：周五20:30走、某天请假，回车重排..."
+            />
+            <button class="btn btn-primary btn-sm" id="askAiPlanBtn">✨ 定制</button>
+          </div>
+        </div>
+
+        <!-- 底部折叠区 1：每日打卡明细（默认隐藏） -->
+        <div class="section-card">
+          <button class="collapse-trigger" id="toggleDetailsBtn" type="button">
+            <span id="detailsTitleText">📋 查看每日打卡明细</span>
+            <span class="collapse-arrow" id="detailsArrow">展开 ▾</span>
+          </button>
+
+          <div class="details-collapsible hidden" id="detailsBodyWrap">
+            <div class="details-subbar">
+              <span>倒序展示当月记录</span>
+              <label class="toggle-inline">
+                <input type="checkbox" id="hideRestEmptyToggle" checked />
+                <span>隐藏无打卡休息日</span>
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>首/末卡</th>
+                    <th>时长</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="dailyTableBody">
+                  <tr><td colspan="4" class="empty-cell">正在拉取考勤明细...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部折叠区 1.5：近期补签与休假审批（默认隐藏，有审批中单据时亮标） -->
+        <div class="section-card" id="approvalsCard">
+          <button class="collapse-trigger" id="toggleApprovalsBtn" type="button">
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span>📝 近期补签与休假审批</span>
+              <span class="badge badge-warn hidden" id="pendingApprovalBadge"></span>
+            </span>
+            <span class="collapse-arrow" id="approvalsArrow">展开 ▾</span>
+          </button>
+          <div class="hidden" id="approvalsBodyWrap">
+            <div id="approvalsList" class="approvals-list">
+              <div class="empty-hint" style="padding:12px;">暂无补签或休假审批记录</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部折叠区 2：计算公式与考勤规则（默认隐藏） -->
+        <div class="section-card">
+          <button class="collapse-trigger" id="toggleRulesBtn" type="button">
+            <span>📖 计算公式与考勤规则说明</span>
+            <span class="collapse-arrow" id="rulesArrow">展开 ▾</span>
+          </button>
+          <div class="rules-collapsible hidden" id="rulesBodyWrap">
+            <div class="rules-cur-breakdown" id="rulesCurrentBreakdown"></div>
+            <div class="rules-doc">
+              <div><strong>官方公式：考勤值 = H ÷ D + W ÷ N</strong></div>
+              <ul>
+                <li><strong>H（月工作时长）</strong>：正常满勤工作日累计时长（<code>末卡 - 首卡</code> 全工时，含午休 1 小时）。</li>
+                <li><strong>D（实际考勤日）</strong>：有正常满勤考勤记录的工作日数。</li>
+                <li><strong>W（周六工时）</strong>：非调休周六加班时长，<strong>单日满 4 小时才计入</strong>。</li>
+                <li><strong>N（月工作日）</strong>：本月周一至周五应出勤工作日数（调休按北森配置）。</li>
+                <li><strong>补充规则</strong>：周日加班不计入 W 也不加分；当天请假满 2 小时及以上按全天请假处理（与异常考勤一样按 0 工时计，不计入 D）。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模块 1B：年度各月均值趋势对比（考勤子视图） -->
+      <section class="tab-panel hidden" id="panel-yearly">
+        <div class="feishu-subtabs" style="grid-template-columns: repeat(2, 1fr);">
+          <button class="feishu-subtab" data-att-sub="attendance">📅 当月冲刺</button>
+          <button class="feishu-subtab active" data-att-sub="yearly">📊 年度趋势</button>
+        </div>
+
+        <div class="toolbar-row">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div class="year-switch" id="yearlyYearSwitch"></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn btn-secondary btn-sm hidden" id="aiYearlyReviewBtn">🤖 AI 复盘</button>
+            <button class="btn btn-primary btn-sm" id="loadYearlyBtn">↻ 拉取汇总</button>
+          </div>
+        </div>
+        <div id="yearlySummaryBox" class="yearly-box">
+          <div class="empty-hint">点击右上角「拉取汇总」，自动并发计算所选年度各月考勤值趋势。</div>
+        </div>
+      </section>
+
+      <!-- 模块 2：北森休假专属面板（实时余额 + 海尔假防作废 + 拼假日历 + AI 方案） -->
+      <section class="tab-panel hidden" id="panel-vacation">
+        <div class="toolbar-row">
+          <strong style="font-size:13px;color:#1e293b;">🏖️ 我的实时假期余额</strong>
+          <button class="btn btn-ghost btn-sm" id="vacRefreshBtn">↻ 刷新余额</button>
+        </div>
+
+        <div class="vac-balance-grid" id="vacBalanceGrid">
+          <div class="empty-hint" style="grid-column:1/-1;padding:12px;">正在同步北森实时假期余额...</div>
+        </div>
+
+        <div class="alert-banner hidden" id="vacHaierAlert"></div>
+
+        <!-- AI 专属休假方案生成 -->
+        <div class="section-card" style="padding:12px;">
+          <div style="font-weight:700;font-size:12.5px;color:#1e293b;margin-bottom:6px;">✨ 智能休假计划（海尔规则 × 考勤值联动）</div>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="vacCustomNote" placeholder="可选要求，如：12月下旬想连休回老家..." style="flex:1;min-width:0;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;" />
+            <button class="btn btn-primary btn-sm" id="vacGenPlanBtn">✨ 生成方案</button>
+          </div>
+          <div id="vacAiPlanOutput" class="plan-result-box ai-mode md-content hidden" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- 节假日拼假日历 -->
+        <div class="section-card" style="padding:10px;">
+          <div style="font-weight:700;font-size:12.5px;color:#1e293b;margin-bottom:6px;">🗓️ 2026~2027 节假日「请 X 休 Y」拼假窗口</div>
+          <div id="vacHolidayList" class="approvals-list" style="padding:0;"></div>
+        </div>
+
+        <!-- 近期休假申请记录（默认折叠隐藏） -->
+        <div class="section-card">
+          <button class="collapse-trigger" id="toggleVacRecordsBtn" type="button">
+            <span>📝 近期休假申请记录 <span class="badge badge-warn hidden" id="vacPendingBadge" style="margin-left:4px;"></span></span>
+            <span class="collapse-arrow" id="vacRecordsArrow">展开 ▾</span>
+          </button>
+          <div class="hidden" id="vacRecordsBodyWrap">
+            <div id="vacRecordsList" class="approvals-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模块 3：上下文感知 AI 随身助手（提示词与上下文随当前工具动态切换） -->
+      <section class="tab-panel hidden" id="panel-assistant">
+        <div class="chat-top-toolbar">
+          <button type="button" class="btn btn-secondary btn-sm" id="toggleChatHistoryBtn">🕘 历史会话 (0)</button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm hidden" id="openKbClipBtn" title="将当前网页划词或正文智能归档到知识库">📥 存知识库</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="newChatBtn">＋ 新对话</button>
+          </div>
+        </div>
+
+        <div class="chat-history-drawer hidden" id="chatHistoryDrawer">
+          <div class="chat-history-head">
+            <span>历史会话（点击切换）</span>
+            <button type="button" class="link-btn hidden" id="clearAllChatsBtn" style="color:#dc2626;">清空全部</button>
+          </div>
+          <div class="chat-history-list" id="chatHistoryList">
+            <div class="empty-hint" style="padding:10px;">暂无历史会话</div>
+          </div>
+        </div>
+
+        <div class="quick-chips" id="aiQuickChips"></div>
+
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-bubble assistant md-content" id="aiWelcomeBubble">你好！我是白泽。</div>
+        </div>
+
+        <div class="chat-input-bar">
+          <textarea id="chatInput" rows="2" placeholder="问任何问题，或让我总结/解读当前网页（Enter 发送）..."></textarea>
+          <button type="button" class="btn btn-secondary chat-voice-btn" id="voiceInputBtn" title="语音输入（点击开始/停止录音）">🎙️</button>
+          <button class="btn btn-primary" id="sendChatBtn">发送</button>
+        </div>
+      </section>
+
+      <!-- 模块 4：固定工具箱（切换工具，记住上次使用的工具） -->
+      <section class="tab-panel hidden" id="panel-toolbox">
+        <div class="toolbox-grid" id="toolboxGrid"></div>
+
+        <!-- 极简关于作者与交流名片（二维码按需展开，保持一屏清爽留白） -->
+        <div class="author-card">
+          <div class="author-head">
+            <div class="author-brand">
+              <img src="./icon.png" alt="白泽" />
+              <div>
+                <div style="font-size:12.5px;font-weight:700;color:#0f172a;">白泽 · 随身效率箱</div>
+                <div style="font-size:10.5px;color:#64748b;">by fangxiao · 持续打磨</div>
+              </div>
+            </div>
+            <div class="author-links">
+              <a class="author-link-pill" href="https://ailearning.top" target="_blank" rel="noopener">🌐 网站 ↗</a>
+              <a class="author-link-pill" href="https://github.com/fangxiao" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
+          </div>
+
+          <div class="author-qr-triggers">
+            <button type="button" class="author-qr-btn" data-qr="mp">📣 公众号</button>
+            <button type="button" class="author-qr-btn" data-qr="wx">💬 作者微信</button>
+          </div>
+
+          <div class="author-qr-drawer hidden" id="authorQrDrawer">
+            <img id="authorQrImg" src="./assets/qr-wechat-mp.jpg" alt="二维码" />
+            <div id="authorQrTitle" style="font-size:12.5px;font-weight:700;color:#0f172a;">ailearning小帮手</div>
+            <div id="authorQrSub" style="font-size:11px;color:#64748b;margin-top:2px;">微信扫码关注 · AI 实战与新功能首发</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2号工具 Tab 1：网页表格抓取、翻页合并、导出与精算分析 -->
+      <section class="tab-panel hidden" id="panel-table_extract">
+        <div class="section-card" style="padding:12px;">
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button class="btn btn-primary btn-sm" id="tblScanBtn" style="flex:1;">🔍 抓取当前页表格</button>
+            <button class="btn btn-secondary btn-sm" id="tblAppendBtn" title="在原网页点下一页后，点击此处追加合并">➕ 翻页追加</button>
+          </div>
+          <div id="tblStatusTip" class="feishu-meta-tip" style="margin-bottom:0;">
+            打开任意含数据表格的网页或业务后台，点击「抓取当前页表格」即可自动提取并清洗。
+          </div>
+
+          <div id="tblSelectRow" class="feishu-rev-row hidden" style="margin-top:8px;margin-bottom:0;">
+            <label>选择表格</label>
+            <select id="tblSelect" class="feishu-select"></select>
+          </div>
+        </div>
+
+        <div id="tblWorkspace" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <!-- 列筛选与导出栏 -->
+          <div class="section-card" style="padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span id="tblSummaryLine" style="font-size:12px;color:#334155;"></span>
+            </div>
+            <div id="tblColChips" class="col-chips-wrap"></div>
+            <div class="tbl-action-grid">
+              <button class="btn btn-primary btn-sm" id="tblExportCsvBtn">📥 导出 Excel (.csv)</button>
+              <button class="btn btn-secondary btn-sm" id="tblCopyMdBtn">📋 复制 Markdown</button>
+              <button class="btn btn-secondary btn-sm" id="tblAiReportBtn">✨ AI 写简报</button>
+              <div style="display:flex;gap:4px;">
+                <button class="btn btn-ghost btn-sm" id="tblSendToSlotABtn" style="flex:1;border:1px solid #e2e8f0;">存为表1</button>
+                <button class="btn btn-ghost btn-sm" id="tblSendToSlotBBtn" style="flex:1;border:1px solid #e2e8f0;">存为表2</button>
+              </div>
+            </div>
+            <div id="tblLocalStatsBox" class="local-stats-box hidden"></div>
+            <div id="tblAiReportBox" class="plan-result-box ai-mode md-content hidden" style="margin-top:8px;"></div>
+          </div>
+
+          <!-- 表格数据预览 -->
+          <div class="section-card" style="padding:10px;">
+            <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">📋 数据预览</div>
+            <div id="tblPreviewWrap" style="overflow-x:auto;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2号工具 Tab 2：跨网页两表按主键对账 -->
+      <section class="tab-panel hidden" id="panel-table_diff">
+        <div class="section-card" style="padding:12px;">
+          <div id="diffStatusTip" class="feishu-meta-tip">在不同网页标签页分别抓取表 1 和表 2，按主键列 1 秒核对漏单与金额差异。</div>
+
+          <div class="diff-slot-card">
+            <div class="diff-slot-head">
+              <span class="badge" style="background:#eff6ff;color:#2563eb;">表 1</span>
+              <span id="diffSlotAInfo" class="diff-slot-info">尚未载入表 1</span>
+              <button class="btn btn-secondary btn-sm" id="diffGrabABtn">抓当前页</button>
+            </div>
+            <div class="feishu-rev-row" style="margin:6px 0 0;">
+              <label>主键列</label>
+              <select id="diffKeyA" class="feishu-select"><option value="0">请先抓取表 1</option></select>
+            </div>
+          </div>
+
+          <div class="diff-slot-card" style="margin-top:8px;">
+            <div class="diff-slot-head">
+              <span class="badge" style="background:#f5f3ff;color:#7c3aed;">表 2</span>
+              <span id="diffSlotBInfo" class="diff-slot-info">尚未载入表 2</span>
+              <button class="btn btn-secondary btn-sm" id="diffGrabBBtn">抓当前页</button>
+            </div>
+            <div class="feishu-rev-row" style="margin:6px 0 0;">
+              <label>主键列</label>
+              <select id="diffKeyB" class="feishu-select"><option value="0">请先抓取表 2</option></select>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-top:10px;">
+            <button class="btn btn-primary btn-sm" id="diffRunBtn" style="flex:1;">⚖️ 开始一键对账</button>
+            <button class="btn btn-secondary btn-sm hidden" id="diffExportCsvBtn">📥 导出差异 CSV</button>
+          </div>
+
+          <div id="diffResultBox" class="plan-result-box md-content hidden" style="margin-top:10px;"></div>
+        </div>
+      </section>
+
+      <!-- 3号工具 Tab 1：浏览器多标签 AI 智能分组 + 内存减负 -->
+      <section class="tab-panel hidden" id="panel-bm_tabs">
+        <div class="feishu-subtabs" style="grid-template-columns: repeat(2, 1fr);">
+          <button type="button" class="feishu-subtab active" id="bmSubOrganizeBtn">🗂️ 智能分组</button>
+          <button type="button" class="feishu-subtab" id="bmSubMemoryBtn">🧊 内存减负</button>
+        </div>
+
+        <!-- 子视图 1：AI 智能分组与冗余清理 -->
+        <div id="bmOrganizeView">
+          <div class="section-card" style="padding:12px;">
+            <div style="display:flex;gap:6px;margin-bottom:8px;">
+              <button class="btn btn-primary btn-sm" id="bmAiOrganizeBtn" style="flex:1;">✨ AI 智能分组与瘦身</button>
+              <button class="btn btn-secondary btn-sm" id="bmRefreshTabsBtn">↻ 扫描</button>
+            </div>
+            <div id="bmTabsStatus" class="feishu-meta-tip" style="margin-bottom:0;">点击上方按钮，AI 将按主题规划 Chrome 原生彩色分组，并找出可关闭的冗余页。</div>
+            <div id="bmGroupsWrap" class="hidden" style="display:flex;flex-direction:column;gap:6px;margin-top:10px;"></div>
+            <button class="btn btn-primary btn-sm hidden" id="bmApplyGroupsBtn" style="width:100%;margin-top:8px;">🎨 一键应用 Chrome 原生彩色分组</button>
+          </div>
+
+          <div class="section-card hidden" id="bmClosureCard" style="padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12.5px;color:#1e293b;">🧹 建议关闭清单（需你勾选确认）</strong>
+              <button class="btn btn-ghost btn-sm hidden" id="bmUndoCloseBtn" style="color:#2563eb;">↩️ 撤销恢复</button>
+            </div>
+            <div id="bmClosureList" style="display:flex;flex-direction:column;gap:6px;"></div>
+            <button class="btn btn-secondary btn-sm" id="bmCloseSelectedBtn" style="width:100%;margin-top:8px;color:#dc2626;border-color:#fecaca;">🗑️ 关闭勾选的标签页</button>
+          </div>
+        </div>
+
+        <!-- 子视图 2：Chrome 内存减负（一键休眠 + 自动休眠守护 + 耗能排行 + 工作区收纳） -->
+        <div id="bmMemoryView" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <!-- 1. 实时内存态势与一键休眠 -->
+          <div class="section-card" style="padding:12px;">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;">
+              <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:7px 4px;text-align:center;">
+                <div style="font-size:10.5px;color:#64748b;">活跃占内存</div>
+                <div id="bmMemActiveCount" style="font-size:16px;font-weight:700;color:#dc2626;margin-top:2px;">0 页</div>
+              </div>
+              <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:7px 4px;text-align:center;">
+                <div style="font-size:10.5px;color:#64748b;">已休眠省电</div>
+                <div id="bmMemDiscardedCount" style="font-size:16px;font-weight:700;color:#16a34a;margin-top:2px;">0 页</div>
+              </div>
+              <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:7px 4px;text-align:center;">
+                <div style="font-size:10.5px;color:#64748b;">约可释放</div>
+                <div id="bmMemEstSave" style="font-size:16px;font-weight:700;color:#2563eb;margin-top:2px;">0 MB</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="bmSleepThreshold" class="feishu-select" style="width:108px;flex:none;">
+                <option value="0">全部后台</option>
+                <option value="15">闲置≥15分</option>
+                <option value="30" selected>闲置≥30分</option>
+                <option value="60">闲置≥60分</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="bmSleepIdleBtn" style="flex:1;">🧊 一键休眠闲置</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="bmMemRefreshBtn">↻</button>
+            </div>
+            <div id="bmMemStatusTip" class="feishu-meta-tip" style="margin-top:8px;margin-bottom:0;">
+              休眠后标签仍保留在标签栏不丢失，点击即自动恢复；自动跳过当前页、播音页、固定页与白名单。
+            </div>
+          </div>
+
+          <!-- 2. 自动休眠守护 + 域名白名单 -->
+          <div class="section-card" style="padding:11px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1e293b;cursor:pointer;">
+                <input type="checkbox" id="bmAutoSleepChk" />
+                <span>⏱️ 自动休眠守护</span>
+              </label>
+              <select id="bmAutoSleepMins" class="feishu-select" style="width:98px;flex:none;">
+                <option value="15">超 15 分钟</option>
+                <option value="30" selected>超 30 分钟</option>
+                <option value="60">超 60 分钟</option>
+                <option value="120">超 2 小时</option>
+              </select>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+              <span style="font-size:11.5px;color:#64748b;">🛡️ 休眠白名单（永不休眠）</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="bmAddCurWhitelistBtn" style="color:#2563eb;padding:2px 6px;font-size:11px;">+ 加白当前域</button>
+            </div>
+            <div id="bmWhitelistPills" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+          </div>
+
+          <!-- 3. 后台闲置耗内存排行 -->
+          <div class="section-card" style="padding:11px 12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:12.5px;color:#1e293b;">🔥 后台活跃耗内存排行</strong>
+              <span id="bmHeavyCountBadge" class="badge" style="background:#f1f5f9;color:#475569;">0 页</span>
+            </div>
+            <div id="bmHeavyTabsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+
+          <!-- 4. 一键收纳稍后阅读工作区（OneTab 快照） -->
+          <div class="section-card" style="padding:11px 12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
+              <strong style="font-size:12.5px;color:#1e293b;">📦 稍后阅读工作区</strong>
+              <button type="button" class="btn btn-secondary btn-sm" id="bmStashTabsBtn">📦 收纳后台标签</button>
+            </div>
+            <div id="bmSnapshotsList" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3号工具 Tab 2：AI 历史记录语义检索 -->
+      <section class="tab-panel hidden" id="panel-bm_history">
+        <div class="section-card" style="padding:12px;">
+          <div class="feishu-meta-tip" style="background:#f8fafc;padding:7px 9px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:8px;">
+            🔒 仅基于页面标题与域名做语义匹配，自动剥离网址参数与正文，保护隐私。
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <select id="bmHistoryDays" class="feishu-select" style="width:92px;flex:none;">
+              <option value="7">近 7 天</option>
+              <option value="14" selected>近 14 天</option>
+              <option value="30">近 30 天</option>
+            </select>
+            <input type="text" id="bmHistoryInput" placeholder="输入模糊印象，如：免费数据库教程..." style="flex:1;min-width:0;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;" />
+            <button class="btn btn-primary btn-sm" id="bmHistorySearchBtn">🔍 语义查找</button>
+          </div>
+          <div id="bmHistoryResult" class="approvals-list hidden" style="padding:0;"></div>
+        </div>
+      </section>
+
+      <!-- 4号工具 Tab 1：网页操作录制与 AI 润色 -->
+      <section class="tab-panel hidden" id="panel-rec_steps">
+        <div class="section-card" style="padding:12px;">
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button class="btn btn-primary btn-sm" id="recToggleBtn" style="flex:1;">🔴 开始录制</button>
+            <button class="btn btn-secondary btn-sm hidden" id="recCancelBtn" style="color:#dc2626;border-color:#fecaca;">✕ 取消录制</button>
+            <button class="btn btn-secondary btn-sm" id="recAiPolishBtn" disabled>✨ AI 润色文案</button>
+            <button class="btn btn-ghost btn-sm" id="recClearBtn" title="清空当前步骤">清空</button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#475569;margin-bottom:6px;cursor:pointer;">
+            <input type="checkbox" id="recWithVideoChk" checked />
+            <span>🎥 同时录制真实网页视频（导出即原网页真实操作视频）</span>
+          </label>
+          <div id="recStatusTip" class="feishu-meta-tip" style="margin-bottom:0;">
+            点「开始录制」后在左侧网页正常操作，自动截图画红圈；密码输入框自动脱敏隐藏。
+          </div>
+          <div id="recWebReplayBar" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="recWebReplayText" style="font-size:12px;font-weight:600;color:#1d4ed8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">▶ 正在网页回放...</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="recStopWebReplayBtn" style="flex:none;color:#dc2626;border-color:#fecaca;">⏹️ 停止</button>
+          </div>
+        </div>
+
+        <div class="section-card" style="padding:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:12.5px;color:#1e293b;">📋 当前步骤</strong>
+            <span class="badge" id="recStepCount" style="background:#eff6ff;color:#2563eb;">0 步</span>
+          </div>
+          <div id="recStepsList" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="empty-hint" style="padding:14px;">点击上方「🔴 开始录制」后在网页正常操作，结束后会自动保存到下方列表。</div>
+          </div>
+        </div>
+
+        <div class="section-card" style="padding:10px;margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
+            <strong style="font-size:12.5px;color:#1e293b;">📚 已保存的录制</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="badge" id="recSavedCount" style="background:#f1f5f9;color:#475569;">0 条</span>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="recClearAllSavedBtn" style="color:#dc2626;padding:2px 6px;font-size:11px;">清空全部</button>
+            </div>
+          </div>
+          <div id="recSavedList" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="empty-hint" style="padding:12px;">暂无已保存的录制，完成一次录制后会自动保存在这里。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4号工具 Tab 2：一键导出图文教程与动效字幕视频 -->
+      <section class="tab-panel hidden" id="panel-rec_export">
+        <div class="section-card" style="padding:12px;">
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>教程标题</label>
+            <input type="text" id="recTitleInput" value="网页操作教程" placeholder="输入教程标题..." />
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label>教程简介</label>
+            <input type="text" id="recIntroInput" value="按以下步骤依次操作即可完成。" placeholder="一句话说明教程用途..." />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button class="btn btn-secondary btn-sm" id="recExportHtmlBtn" style="width:100%;">📄 导出离线图文教程 (.html，含真视频与轨迹字幕)</button>
+            <button class="btn btn-primary btn-sm" id="recRenderVideoBtn" style="width:100%;">🎬 导出操作视频 (.webm)</button>
+            <button class="btn btn-secondary btn-sm" id="recExportSrtBtn" style="width:100%;">📝 导出轨迹字幕 (.srt，支持剪映/播放器)</button>
+          </div>
+          <div id="recExportTip" class="feishu-meta-tip" style="margin-top:8px;margin-bottom:0;">
+            录制时勾选「同时录真视频」即可直接导出原网页 30fps 真实操作视频与带时间戳跳转的 HTML 教程。
+          </div>
+          <div id="recVideoPreviewWrap" class="hidden" style="margin-top:10px;"></div>
+        </div>
+      </section>
+
+      <!-- 5号工具：海付团队工时助手 -->
+      <section class="tab-panel hidden" id="panel-haifu_team">
+        <!-- 未登录海付提示卡 -->
+        <div class="auth-card hidden" id="haifuAuthCard">
+          <div class="auth-icon">💼</div>
+          <h3>尚未登录海付系统</h3>
+          <p id="haifuAuthErrMsg">请先在左侧浏览器打开海付系统并完成登录，登录完成后点击下方按钮即可自动同步你所在部门的团队工时。</p>
+          <div class="auth-actions">
+            <a href="https://hf.haierxj.com/#/report/input-by-person" target="_blank" class="btn btn-primary" id="haifuGoLoginBtn">🚀 去登录海付（自动监听同步）</a>
+            <button type="button" class="btn btn-secondary" id="haifuRetryAuthBtn">手动刷新</button>
+          </div>
+          <div class="auth-polling-tip hidden" id="haifuAuthPollingTip">
+            <span class="pulse-dot"></span> 正在自动监听海付登录状态，登录完成后将自动出看板...
+          </div>
+        </div>
+
+        <!-- 已登录海付看板 -->
+        <div id="haifuMainBody">
+          <div class="hf-user-banner hidden" id="haifuUserBanner"></div>
+
+          <div class="hf-mode-cards">
+            <button type="button" class="hf-mode-card active" data-hf-sub="workload">
+              <div class="hf-mode-icon">👥</div>
+              <div class="hf-mode-title">团队工时</div>
+              <div class="hf-mode-sub" id="haifuCardSubWorkload">工时×休假</div>
+            </button>
+            <button type="button" class="hf-mode-card" data-hf-sub="aidea">
+              <div class="hf-mode-icon">🤖</div>
+              <div class="hf-mode-title">AI 需求</div>
+              <div class="hf-mode-sub" id="haifuCardSubAidea">按人统计</div>
+            </button>
+            <button type="button" class="hf-mode-card" data-hf-sub="competition">
+              <div class="hf-mode-icon">🏆</div>
+              <div class="hf-mode-title">敏捷成绩</div>
+              <div class="hf-mode-sub" id="haifuCardSubComp">跨月对比</div>
+            </button>
+          </div>
+
+          <div id="haifuWorkloadView">
+          <div class="section-card hf-filter-card">
+            <div class="hf-preset-row">
+              <button type="button" class="hf-preset-btn active" data-hf-preset="7d">近7天</button>
+              <button type="button" class="hf-preset-btn" data-hf-preset="this_week">本周</button>
+              <button type="button" class="hf-preset-btn" data-hf-preset="last_week">上周</button>
+              <button type="button" class="hf-preset-btn" data-hf-preset="30d">近30天</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="haifuRefreshBtn" style="margin-left:auto;">↻ 刷新同步</button>
+            </div>
+
+            <div class="hf-date-row">
+              <input type="date" id="haifuStartDate" />
+              <span class="hf-date-sep">~</span>
+              <input type="date" id="haifuEndDate" />
+              <button type="button" class="btn btn-primary btn-sm" id="haifuQueryDateBtn">查询</button>
+            </div>
+
+            <div class="hf-dept-row" id="haifuDeptRow">
+              <select id="haifuDept2Select" aria-label="二级部门">
+                <option value="">全部二级部门</option>
+              </select>
+              <select id="haifuDept3Select" aria-label="三级部门">
+                <option value="">全部三级部门</option>
+              </select>
+            </div>
+
+            <div class="hf-status-line" id="haifuStatusHint">正在准备同步海付团队工时...</div>
+          </div>
+
+          <div class="hf-kpi-grid">
+            <div class="hf-kpi-box">
+              <div class="hf-kpi-label" id="haifuKpiLabel1">团队人数</div>
+              <div class="hf-kpi-val" id="haifuKpiCount">--</div>
+            </div>
+            <div class="hf-kpi-box">
+              <div class="hf-kpi-label" id="haifuKpiLabel2">总投入</div>
+              <div class="hf-kpi-val" id="haifuKpiTotal">--</div>
+            </div>
+            <div class="hf-kpi-box">
+              <div class="hf-kpi-label" id="haifuKpiLabel3">人均工时</div>
+              <div class="hf-kpi-val" id="haifuKpiAvg">--</div>
+            </div>
+            <div class="hf-kpi-box warn" id="haifuKpiBox4">
+              <div class="hf-kpi-label" id="haifuKpiLabel4">工时偏低</div>
+              <div class="hf-kpi-val" id="haifuKpiLow">--</div>
+              <div class="hf-kpi-sub" id="haifuKpiLowSub">参考工作日</div>
+            </div>
+          </div>
+
+          <div class="hf-toolbar">
+            <div class="hf-scope-wrap">
+              <span class="hf-list-title" id="haifuListTitle">👥 团队成员工时明细</span>
+              <div class="hf-view-switch hidden" id="haifuScopeSwitch">
+                <button type="button" class="hf-view-btn active" data-hf-scope="self">👤 仅看自己</button>
+                <button type="button" class="hf-view-btn" data-hf-scope="team">👥 看本部门</button>
+              </div>
+            </div>
+            <select id="haifuSortSelect" class="hf-sort-select" title="排序方式">
+              <option value="asc">工时从低到高</option>
+              <option value="anomaly">异常率从高到低</option>
+              <option value="desc">工时从高到低</option>
+              <option value="name">按姓名排序</option>
+            </select>
+          </div>
+
+          <div class="hf-search-action-row" id="haifuSearchActionRow">
+            <input type="text" id="haifuSearchInput" class="hf-search-input" placeholder="搜索姓名 / 工号 / 业务线..." />
+            <button type="button" class="btn btn-secondary btn-sm" id="haifuCopyRemindBtn" title="复制低工时人员提醒文案">📋 提醒</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="haifuExportCsvBtn" title="导出 CSV 表格">📥 CSV</button>
+            <a href="https://hf.haierxj.com/#/report/input-by-person" target="_blank" class="btn btn-primary btn-sm hidden" id="haifuOpenFillBtn" style="text-decoration:none;">🚀 去海付填工时</a>
+          </div>
+
+          <div class="hf-toast hidden" id="haifuToast"></div>
+          <div class="hf-ai-summary hidden" id="haifuAiSummaryBox"></div>
+          <div class="hf-result-list" id="haifuResultList">
+            <div class="empty-hint">点击上方「刷新同步」拉取团队工时</div>
+          </div>
+          </div>
+
+          <!-- 子视图 2：AI 需求上线达标追踪 -->
+          <div id="haifuAideaView" class="hidden">
+            <div class="section-card hf-filter-card">
+              <div class="hf-preset-row">
+                <button type="button" class="hf-preset-btn active" data-hf-aidea-preset="month">本月</button>
+                <button type="button" class="hf-preset-btn" data-hf-aidea-preset="30d">近30天</button>
+                <button type="button" class="hf-preset-btn" data-hf-aidea-preset="90d">近90天</button>
+                <button type="button" class="hf-preset-btn" data-hf-aidea-preset="180d">近半年</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="haifuAideaRefreshBtn" style="margin-left:auto;">↻ 刷新</button>
+              </div>
+              <div class="hf-date-row">
+                <input type="date" id="haifuAideaStartDate" />
+                <span class="hf-date-sep">~</span>
+                <input type="date" id="haifuAideaEndDate" />
+              </div>
+              <div class="hf-status-line" id="haifuAideaStatusHint">按时间区间查看团队成员 AI 需求达标情况</div>
+            </div>
+
+            <div class="hf-kpi-grid">
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">AI需求总数</div>
+                <div class="hf-kpi-val" id="haifuAideaKpiTotal">--</div>
+              </div>
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">已覆盖人数</div>
+                <div class="hf-kpi-val" id="haifuAideaKpiMet" style="color:#047857;">--</div>
+              </div>
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">覆盖率</div>
+                <div class="hf-kpi-val" id="haifuAideaKpiRate">--</div>
+              </div>
+              <div class="hf-kpi-box warn">
+                <div class="hf-kpi-label">0 需求人数</div>
+                <div class="hf-kpi-val" id="haifuAideaKpiUnmet">--</div>
+              </div>
+            </div>
+
+            <div class="hf-search-action-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="haifuAideaCopyBtn" style="flex:1;">📋 复制未达标冲刺提醒</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="haifuAideaCsvBtn">📥 CSV</button>
+              <a href="https://hf.haierxj.com/#/aideaReport" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="text-decoration:none;">原报表 ↗</a>
+            </div>
+
+            <div class="hf-toast hidden" id="haifuAideaToast"></div>
+            <div class="hf-result-list" id="haifuAideaList">
+              <div class="empty-hint">正在加载 AI 需求达标数据...</div>
+            </div>
+          </div>
+
+          <!-- 子视图 3：敏捷小组跨月成绩对比 -->
+          <div id="haifuCompView" class="hidden">
+            <div class="section-card hf-filter-card">
+              <div class="hf-preset-row">
+                <button type="button" class="hf-preset-btn active" data-hf-comp-range="last_month">上个月</button>
+                <button type="button" class="hf-preset-btn" data-hf-comp-range="3m">近3个月</button>
+                <button type="button" class="hf-preset-btn" data-hf-comp-range="6m">近6个月</button>
+                <button type="button" class="hf-preset-btn" data-hf-comp-range="year">今年</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="haifuCompRefreshBtn" style="margin-left:auto;">↻ 刷新</button>
+              </div>
+              <div class="hf-date-row">
+                <input type="month" id="haifuCompStartMonth" />
+                <span class="hf-date-sep">~</span>
+                <input type="month" id="haifuCompEndMonth" />
+              </div>
+              <div class="hf-date-row">
+                <select id="haifuCompTeamSelect" style="flex:1;border:1px solid var(--border);border-radius:7px;padding:5px 7px;font-size:12px;background:#fff;">
+                  <option value="">自动匹配我负责的敏捷小组...</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="haifuCompCsvBtn">📥 CSV</button>
+              </div>
+              <div class="hf-status-line" id="haifuCompStatusHint">自由选择起止月份，表格对比所负责敏捷小组名次、总分与各维度得分</div>
+            </div>
+
+            <div class="hf-kpi-grid">
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">最新总分</div>
+                <div class="hf-kpi-val" id="haifuCompKpiLatest">--</div>
+                <div class="hf-kpi-sub" id="haifuCompKpiLatestSub" style="color:#64748b;">--</div>
+              </div>
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">最新排名</div>
+                <div class="hf-kpi-val" id="haifuCompKpiRank">--</div>
+                <div class="hf-kpi-sub" id="haifuCompKpiRankSub" style="color:#64748b;">--</div>
+              </div>
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">区间最高</div>
+                <div class="hf-kpi-val" id="haifuCompKpiMax" style="color:#047857;">--</div>
+                <div class="hf-kpi-sub" id="haifuCompKpiMaxSub" style="color:#64748b;">--</div>
+              </div>
+              <div class="hf-kpi-box">
+                <div class="hf-kpi-label">区间均分</div>
+                <div class="hf-kpi-val" id="haifuCompKpiAvg">--</div>
+                <div class="hf-kpi-sub" id="haifuCompKpiAvgSub" style="color:#64748b;">--</div>
+              </div>
+            </div>
+
+            <div class="hf-result-list" id="haifuCompList">
+              <div class="empty-hint">正在加载敏捷小组月度成绩...</div>
+            </div>
+            <div class="hf-ai-summary hidden" id="haifuCompAiBox" style="margin-top:8px;margin-bottom:0;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 录制回放弹窗 -->
+    <div class="modal-backdrop hidden" id="recReplayModal">
+      <div class="modal-sheet" style="max-width:420px;">
+        <div class="modal-head">
+          <h3 id="recReplayTitle" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">▶ 教程回放</h3>
+          <button class="icon-close" id="recReplayCloseBtn">✕</button>
+        </div>
+        <div style="padding:10px 14px 14px;">
+          <img id="recReplayImg" src="" alt="回放画面" style="width:100%;max-height:240px;object-fit:contain;border-radius:10px;border:1px solid #e2e8f0;background:#0f172a;display:block;" />
+          <div id="recReplayCaption" style="margin-top:10px;font-size:12.5px;color:#0f172a;line-height:1.5;min-height:36px;"></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="recReplayPrevBtn">← 上一步</button>
+            <button type="button" class="btn btn-primary btn-sm" id="recReplayPlayBtn">⏸ 暂停</button>
+            <span id="recReplayCounter" style="font-size:11.5px;color:#64748b;font-variant-numeric:tabular-nums;">1 / 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="recReplayNextBtn">下一步 →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 知识库一键剪藏底部抽屉（支持划词/正文抓取 + AI 自动匹配库 + 原样/提炼切换） -->
+    <div class="modal-backdrop hidden" id="kbClipModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h3>📥 存入平台知识库</h3>
+          <button class="icon-close" id="closeKbClipBtn">✕</button>
+        </div>
+
+        <!-- 首次隐私/写权限验证视图 -->
+        <div id="kbClipAuthBox" class="hidden">
+          <div class="modal-info-banner">
+            🔐 为保护个人知识库写权限，首次使用请填写你在平台申请的 <strong>PAT（ap_...）</strong> 或作者专属口令。密钥仅保存在你的本机浏览器中。
+          </div>
+          <div class="form-group">
+            <label>平台 PAT（ap_...）或作者口令</label>
+            <input type="password" id="kbClipTokenInput" placeholder="输入 ap_xxx 或作者口令" autocomplete="off" />
+          </div>
+          <div class="test-status hidden" id="kbClipAuthStatus"></div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="kbClipHideBtn">🙈 退出并隐藏</button>
+            <button type="button" class="btn btn-primary" id="kbClipAuthConnectBtn" style="flex:1;">🔗 连接知识库</button>
+          </div>
+        </div>
+
+        <!-- 1 秒确认入库表单视图 -->
+        <div id="kbClipFormBox" class="hidden">
+          <div class="kb-source-row">
+            <span class="kb-source-badge" id="kbClipSourceBadge">📄 正在读取当前网页...</span>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label style="display:flex;justify-content:space-between;align-items:center;">
+              <span>目标知识库</span>
+              <button type="button" class="link-btn" id="kbClipRefreshBtn">↻ 刷新列表</button>
+            </label>
+            <select id="kbClipSelect" class="kb-select"></select>
+            <div class="kb-suggest-pill" id="kbClipSuggestBadge">✨ AI 正在匹配最适合的知识库...</div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>文档标题（最多 120 字）</label>
+            <input type="text" id="kbClipTitleInput" maxlength="120" placeholder="输入文档标题..." />
+            <div class="kb-url-line" id="kbClipUrlPreview"></div>
+          </div>
+
+          <div class="feishu-subtabs" style="grid-template-columns: repeat(2, 1fr); margin-bottom:8px;">
+            <button type="button" class="feishu-subtab active" id="kbClipModeRawBtn">📄 原样入库</button>
+            <button type="button" class="feishu-subtab" id="kbClipModeSummaryBtn">✨ AI 提炼要点</button>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>入库正文（可编辑）</label>
+            <textarea id="kbClipContentInput" rows="6" class="kb-textarea" placeholder="抓取的网页划词或正文内容..."></textarea>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>标签（逗号分隔）</label>
+            <input type="text" id="kbClipTagsInput" value="网页剪藏" placeholder="例如：网页剪藏, 架构设计" />
+          </div>
+
+          <div class="test-status hidden" id="kbClipSaveStatus"></div>
+
+          <div class="modal-foot">
+            <button type="button" class="btn btn-ghost btn-sm" id="kbClipChangeAuthBtn">⚙️ 更换密钥</button>
+            <button type="button" class="btn btn-primary" id="kbClipSaveBtn" style="flex:1;">✅ 确认入库</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 通用工具解锁底部抽屉（支持极简扫码关注 / 公众号短码 / 赞助点击） -->
+    <div class="modal-backdrop hidden" id="unlockModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h3 id="unlockModalTitle">🔓 解锁工具</h3>
+          <button class="icon-close" id="closeUnlockBtn">✕</button>
+        </div>
+        <div class="modal-info-banner" id="unlockModalHint">完成下方简单步骤即可解锁本工具。</div>
+
+        <div class="unlock-qr-box hidden" id="unlockQrBox">
+          <img id="unlockQrImg" src="" alt="公众号二维码" />
+          <div class="unlock-qr-caption" id="unlockQrCaption">微信扫码关注支持作者</div>
+        </div>
+
+        <div class="form-group hidden" id="unlockCodeGroup">
+          <label>关注后欢迎语里的短码</label>
+          <input type="text" id="unlockCodeInput" placeholder="输入 4~8 位解锁短码" autocomplete="off" />
+        </div>
+
+        <div class="test-status hidden" id="unlockStatusTip"></div>
+
+        <div class="modal-foot">
+          <button class="btn btn-primary hidden" id="unlockSoftBtn" style="flex:1;">✅ 我已关注，立即解锁</button>
+          <button class="btn btn-primary hidden" id="unlockCodeSubmitBtn" style="flex:1;">验证并解锁</button>
+          <button class="btn btn-primary hidden" id="unlockSponsorBtn" style="flex:1;">🎁 点击支持并解锁</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI 大模型设置底部抽屉 -->
+    <div class="modal-backdrop hidden" id="settingsModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h3>⚙️ 配置 AI 大模型（一次配置，全功能通用）</h3>
+          <button class="icon-close" id="closeSettingsBtn">✕</button>
+        </div>
+        <div class="modal-info-banner" id="llmModalBanner">
+          💡 支持内置共享 AI（免填 Key）或填写你自己的 OpenAI 兼容密钥（个人密钥仅保存于本机浏览器）。
+        </div>
+
+        <div class="preset-row">
+          <div style="width:100%;margin-bottom:2px;">一键选择服务商预设：</div>
+          <button class="preset-btn" data-preset="ark">公司内网 / 火山方舟</button>
+          <button class="preset-btn" data-preset="deepseek">DeepSeek 官方</button>
+          <button class="preset-btn" data-preset="silicon">硅基流动 / 通义</button>
+          <button class="preset-btn" data-preset="openai">OpenAI 兼容</button>
+        </div>
+
+        <div class="form-group">
+          <label>接口地址 (Base URL)</label>
+          <input type="text" id="cfgBaseUrl" placeholder="例如 https://api.deepseek.com/v1" />
+        </div>
+        <div class="form-group">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>API Key</span>
+            <button type="button" class="link-btn" id="toggleKeyVisBtn">显示密钥</button>
+          </label>
+          <input type="password" id="cfgApiKey" placeholder="sk-...（若内网免鉴权网关可留空）" />
+        </div>
+        <div class="form-group">
+          <label>模型名称 / Endpoint ID</label>
+          <input type="text" id="cfgModel" placeholder="例如 deepseek-chat 或 ep-2026xxxx" />
+        </div>
+
+        <div class="test-status hidden" id="cfgTestStatus"></div>
+
+        <div class="modal-foot">
+          <button class="btn btn-ghost btn-sm hidden" id="resetBuiltInAiBtn">恢复内置 AI</button>
+          <button class="btn btn-secondary" id="testLlmBtn">⚡ 测试连通性</button>
+          <button class="btn btn-primary" id="saveLlmBtn">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

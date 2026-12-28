@@ -1,0 +1,14 @@
+.beisen_session.json
+.keepalive.log
+.extension.pem
+.shell.pem
+*.pem
+.wrangler/
+.browser_profile/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.*
+dist/
+chrome-extension/_metadata/

@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "效易工作台 · 北森考勤与AI助手",
+  "version": "1.0.0",
+  "description": "自动同步北森考勤核算官方考勤值(H÷D+W÷N)，支持AI大模型定制月底冲刺排班与团队研发随身助手（兼容 Chrome & Edge 侧边栏）。",
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "cookies",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "https://italent.cn/*",
+    "https://*.italent.cn/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "beisen_headers",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "action": {
+    "default_title": "打开效易工作台侧边栏",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
