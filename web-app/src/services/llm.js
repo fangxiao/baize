@@ -253,10 +253,46 @@ export async function submitAiFeedback({
 }
 
 /**
- * 调用墨枢语音合成 (TTS)，返回可播放的 Object URL
+ * 获取墨枢可用 TTS 音色列表
  */
-export async function synthesizeSpeech({ text, voice = "", lang = "zh-CN", speed = 1.0 }) {
-  const payload = { text: String(text || "").slice(0, 10000), lang, speed };
+export async function fetchVoices(lang = "zh-CN") {
+  const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+  const resp = await fetch(`./api/voice/voices${qs}`, {
+    method: "GET",
+    headers: { Accept: "application/json", ...buildProxyTraceHeaders() },
+  });
+  if (!resp.ok) {
+    throw new Error(`获取音色列表失败 (HTTP ${resp.status})`);
+  }
+  const data = await resp.json().catch(() => []);
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.voices)
+    ? data.voices
+    : Array.isArray(data?.data)
+    ? data.data
+    : [];
+  return rawList
+    .map((v) => {
+      if (typeof v === "string") return { id: v, name: v, lang: lang || "", gender: "" };
+      const id = String(v?.id || v?.voice || v?.name || v?.ShortName || "").trim();
+      if (!id) return null;
+      const name = String(v?.label || v?.display_name || v?.displayName || v?.FriendlyName || v?.name || id).trim();
+      return {
+        id,
+        name,
+        lang: String(v?.lang || v?.locale || v?.Locale || "").trim(),
+        gender: String(v?.gender || v?.Gender || "").trim(),
+      };
+    })
+    .filter(Boolean);
+}
+
+/**
+ * 调用墨枢语音合成 (TTS)，返回原始音频 Blob（便于缓存进 IndexedDB、解码测时长或内嵌离线 HTML）
+ */
+export async function synthesizeSpeechBlob({ text, voice = "", lang = "zh-CN", speed = 1.0 }) {
+  const payload = { text: String(text || "").slice(0, 10000), lang, speed: Number(speed) || 1.0 };
   if (voice) payload.voice = voice;
   const resp = await fetch("./api/voice/tts", {
     method: "POST",
@@ -270,7 +306,14 @@ export async function synthesizeSpeech({ text, voice = "", lang = "zh-CN", speed
     const errText = await resp.text().catch(() => "");
     throw new Error(`语音合成失败 (HTTP ${resp.status}): ${errText.slice(0, 120)}`);
   }
-  const blob = await resp.blob();
+  return resp.blob();
+}
+
+/**
+ * 调用墨枢语音合成 (TTS)，返回可播放的 Object URL
+ */
+export async function synthesizeSpeech(opts) {
+  const blob = await synthesizeSpeechBlob(opts);
   return URL.createObjectURL(blob);
 }
 

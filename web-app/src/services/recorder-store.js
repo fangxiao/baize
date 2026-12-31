@@ -61,6 +61,9 @@ export async function saveRecordingItem(rec) {
     videoBlob,
     videoMimeType: videoBlob ? (rec.videoMimeType || videoBlob.type || "video/webm") : "",
     videoDurationSec: Number(rec.videoDurationSec) || 0,
+    introAudioBlob: rec.introAudioBlob instanceof Blob && rec.introAudioBlob.size > 0 ? rec.introAudioBlob : null,
+    voiceId: String(rec.voiceId || ""),
+    voiceSpeed: Number(rec.voiceSpeed) || 1.0,
   };
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");

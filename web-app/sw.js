@@ -6,7 +6,7 @@
  *   3. 严格放行 /api/* 与 version.json，绝不缓存动态接口。
  */
 
-const CACHE_NAME = "baize-app-cache-v1.8.60";
+const CACHE_NAME = "baize-app-cache-v1.8.62";
 const REVALIDATE_INTERVAL_MS = 5 * 60 * 1000;
 const lastRevalidatedAt = new Map();
 
@@ -31,6 +31,7 @@ const CORE_ASSETS = [
   "./src/services/table-engine.js",
   "./src/services/tutorial-engine.js",
   "./src/services/recorder-store.js",
+  "./src/services/skill-engine.js",
 ];
 
 self.addEventListener("install", (event) => {

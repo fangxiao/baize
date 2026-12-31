@@ -531,7 +531,8 @@
           <div style="display:flex;gap:6px;margin-bottom:8px;">
             <button class="btn btn-primary btn-sm" id="recToggleBtn" style="flex:1;">🔴 开始录制</button>
             <button class="btn btn-secondary btn-sm hidden" id="recCancelBtn" style="color:#dc2626;border-color:#fecaca;">✕ 取消录制</button>
-            <button class="btn btn-secondary btn-sm" id="recAiPolishBtn" disabled>✨ AI 润色文案</button>
+            <button class="btn btn-secondary btn-sm" id="recAiPolishBtn" disabled>✨ 润色</button>
+            <button class="btn btn-secondary btn-sm" id="recLearnSkillBtn" disabled title="让 AI 从当前录制提炼出可重复执行的 Skill">🧠 学成Skill</button>
             <button class="btn btn-ghost btn-sm" id="recClearBtn" title="清空当前步骤">清空</button>
           </div>
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#475569;margin-bottom:6px;cursor:pointer;">
@@ -543,7 +544,10 @@
           </div>
           <div id="recWebReplayBar" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <span id="recWebReplayText" style="font-size:12px;font-weight:600;color:#1d4ed8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">▶ 正在网页回放...</span>
-            <button type="button" class="btn btn-secondary btn-sm" id="recStopWebReplayBtn" style="flex:none;color:#dc2626;border-color:#fecaca;">⏹️ 停止</button>
+            <div style="display:flex;gap:5px;flex:none;">
+              <button type="button" class="btn btn-primary btn-sm hidden" id="recContinueReplayBtn">▶ 继续</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="recStopWebReplayBtn" style="color:#dc2626;border-color:#fecaca;">⏹️ 停止</button>
+            </div>
           </div>
         </div>
 
@@ -554,6 +558,16 @@
           </div>
           <div id="recStepsList" style="display:flex;flex-direction:column;gap:8px;">
             <div class="empty-hint" style="padding:14px;">点击上方「🔴 开始录制」后在网页正常操作，结束后会自动保存到下方列表。</div>
+          </div>
+        </div>
+
+        <div class="section-card" style="padding:10px;margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
+            <strong style="font-size:12.5px;color:#1e293b;">⚡ 我的 AI Skills（确认后一键自动跑）</strong>
+            <span class="badge" id="recSkillCount" style="background:#f5f3ff;color:#7c3aed;">0 个</span>
+          </div>
+          <div id="recSkillsList" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="empty-hint" style="padding:12px;">录完操作后点「🧠 学成Skill」，AI 会把动作提炼成带变量与安全停点的语义流程，确认后即可反复一键执行。</div>
           </div>
         </div>
 
@@ -579,16 +593,41 @@
             <input type="text" id="recTitleInput" value="网页操作教程" placeholder="输入教程标题..." />
           </div>
           <div class="form-group" style="margin-bottom:10px;">
-            <label>教程简介</label>
+            <label>教程简介（也是片头配音词）</label>
             <input type="text" id="recIntroInput" value="按以下步骤依次操作即可完成。" placeholder="一句话说明教程用途..." />
           </div>
+
+          <!-- AI 语音配音控制台 -->
+          <div style="border:1px solid #dbeafe;background:#f8fbff;border-radius:10px;padding:9px;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
+              <strong style="font-size:12px;color:#1e3a8a;">🎙️ AI 自动配音</strong>
+              <span id="recVoiceStatsBadge" class="badge" style="background:#eff6ff;color:#2563eb;">未配音</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:6px;">
+              <select id="recVoiceSelect" class="feishu-select" style="flex:1;min-width:0;">
+                <option value="">默认中文音色</option>
+              </select>
+              <select id="recVoiceSpeed" class="feishu-select" style="width:76px;flex:none;">
+                <option value="0.9">0.9x</option>
+                <option value="1.0" selected>1.0x</option>
+                <option value="1.15">1.15x</option>
+                <option value="1.3">1.3x</option>
+              </select>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="recGenScriptBtn" style="flex:1;">✨ AI 口播稿</button>
+              <button type="button" class="btn btn-primary btn-sm" id="recGenAllVoiceBtn" style="flex:1;">🎙️ 一键配音</button>
+            </div>
+          </div>
+
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <button class="btn btn-secondary btn-sm" id="recExportHtmlBtn" style="width:100%;">📄 导出离线图文教程 (.html，含真视频与轨迹字幕)</button>
-            <button class="btn btn-primary btn-sm" id="recRenderVideoBtn" style="width:100%;">🎬 导出操作视频 (.webm)</button>
+            <button class="btn btn-secondary btn-sm" id="recExportHtmlBtn" style="width:100%;">📄 导出离线图文教程 (.html，含真视频与语音)</button>
+            <button class="btn btn-primary btn-sm" id="recRenderVoiceVideoBtn" style="width:100%;">🎙️ 合成有声讲解视频 (.webm，音画同步)</button>
+            <button class="btn btn-secondary btn-sm" id="recRenderVideoBtn" style="width:100%;">🎬 导出操作视频 (.webm)</button>
             <button class="btn btn-secondary btn-sm" id="recExportSrtBtn" style="width:100%;">📝 导出轨迹字幕 (.srt，支持剪映/播放器)</button>
           </div>
           <div id="recExportTip" class="feishu-meta-tip" style="margin-top:8px;margin-bottom:0;">
-            录制时勾选「同时录真视频」即可直接导出原网页 30fps 真实操作视频与带时间戳跳转的 HTML 教程。
+            先点「AI 口播稿」润色成适合朗读的旁白，再点「一键配音」即可导出带讲解的 HTML 教程或音画同步 .webm 视频。
           </div>
           <div id="recVideoPreviewWrap" class="hidden" style="margin-top:10px;"></div>
         </div>
@@ -815,6 +854,36 @@
         </div>
       </section>
     </main>
+
+    <!-- AI Skill 确认与编辑弹窗 -->
+    <div class="modal-backdrop hidden" id="recSkillModal">
+      <div class="modal-sheet" style="max-width:440px;">
+        <div class="modal-head">
+          <h3 style="font-size:13.5px;">🧠 确认 / 编辑 AI Skill</h3>
+          <button class="icon-close" id="recSkillCloseBtn">✕</button>
+        </div>
+        <div style="padding:10px 14px 14px;max-height:72vh;overflow-y:auto;">
+          <div class="modal-info-banner" style="margin-bottom:8px;font-size:11.5px;">
+            检查下面 AI 提炼的语义步骤与变量（如剪贴板）。保存后回放会优先走快路径，找不到元素时自动切到 AI 语义定位。
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>Skill 名称</label>
+            <input type="text" id="recSkillNameInput" placeholder="如：公众号复制最新文章并贴入正文" />
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>用途说明</label>
+            <input type="text" id="recSkillDescInput" placeholder="一句话描述这个流程..." />
+          </div>
+          <div id="recSkillInputsWrap" style="margin-bottom:10px;"></div>
+          <div style="font-size:12px;font-weight:700;color:#1e293b;margin-bottom:6px;">语义步骤</div>
+          <div id="recSkillStepsWrap" style="display:flex;flex-direction:column;gap:7px;"></div>
+          <div class="modal-foot" style="margin-top:12px;padding:0;">
+            <button type="button" class="btn btn-secondary" id="recSkillCancelBtn">取消</button>
+            <button type="button" class="btn btn-primary" id="recSkillSaveBtn" style="flex:1;">✅ 确认并保存 Skill</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- 录制回放弹窗 -->
     <div class="modal-backdrop hidden" id="recReplayModal">

@@ -1,6 +1,6 @@
 {
-  "appVersion": "1.8.60",
+  "appVersion": "1.8.62",
   "minShellVersion": "1.3.0",
   "downloadUrl": "https://ailearning.top/plugin/",
-  "changelog": "全面优化冷启动与重开速度：APP_READY 提前收起遮罩、延迟加载外部分析 SDK、init 并行化、按需同步北森、考勤快照秒开、SW 节流与移除二次强刷、启用 stale-while-revalidate 缓存"
+  "changelog": "录制工具双升级：① AI 自动配音工作流（口播稿、选音色语速、单步试听重配、有声 HTML 与音画同步 .webm 视频）；② AI Web Skill（录完提炼语义 Skill + 变量/剪贴板/动态列表第1项 + 快路径优先/AI 自愈混合回放）"
 }

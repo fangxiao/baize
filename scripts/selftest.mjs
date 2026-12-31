@@ -238,6 +238,11 @@ function startStaticServer() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
+      if (urlPath === "/api/voice/voices") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ voices: [{ id: "zh-CN-XiaoxiaoNeural", name: "晓晓", gender: "女" }] }));
+        return;
+      }
       if (urlPath.startsWith("/api/beisen-proxy")) {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "mock_unauth" }));

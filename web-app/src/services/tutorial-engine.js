@@ -142,16 +142,19 @@ export function buildSrtFromTrajectory(steps, totalDurationSec = 0) {
 /**
  * 生成单文件离线精美图文教程 HTML（支持真实操作视频+实时轨迹字幕叠加、沉浸式自动演示播放与步骤跳转）
  */
-export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "", videoDurationSec = 0 }) {
+export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "", videoDurationSec = 0, introAudioDataUrl = "" }) {
   const safeTitle = escHtml(title || "操作教程指南");
   const safeIntro = escHtml(intro || "由白泽自动录制生成的操作指引，按以下顺序操作即可完成。");
   const hasVideo = Boolean(videoDataUrl);
+  const hasAnyAudio = Boolean(introAudioDataUrl) || (steps || []).some((s) => Boolean(s.audioDataUrl));
   const subtitles = buildTrajectorySubtitles(steps, videoDurationSec);
   const slideData = (steps || []).map((s, i) => ({
     num: i + 1,
     caption: String(s.narration || s.caption || s.label || `第 ${i + 1} 步`),
     note: String(s.note || ""),
     img: s.annotatedScreenshot || s.screenshot || "",
+    audio: s.audioDataUrl || "",
+    videoTimeSec: typeof s.videoTimeSec === "number" && Number.isFinite(s.videoTimeSec) ? s.videoTimeSec : null,
   }));
 
   const stepsHtml = (steps || [])
@@ -163,12 +166,20 @@ export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "
         <div style="flex:1;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <h3>${escHtml(s.caption || s.label)}</h3>
-            ${
-              hasVideo && typeof s.videoTimeSec === "number"
-                ? `<button type="button" class="ts-btn" onclick="seekVideo(${s.videoTimeSec})">▶ 跳至 ${fmtSec(s.videoTimeSec)}</button>`
-                : ""
-            }
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${
+                s.audioDataUrl
+                  ? `<button type="button" class="ts-btn audio-btn" onclick="playStepAudio(${i})">🔊 听讲解</button>`
+                  : ""
+              }
+              ${
+                hasVideo && typeof s.videoTimeSec === "number"
+                  ? `<button type="button" class="ts-btn" onclick="seekVideo(${s.videoTimeSec})">▶ 跳至 ${fmtSec(s.videoTimeSec)}</button>`
+                  : ""
+              }
+            </div>
           </div>
+          ${s.narration ? `<p class="step-narration">🎙️ ${escHtml(s.narration)}</p>` : ""}
           ${s.note ? `<p class="step-note">${escHtml(s.note)}</p>` : ""}
         </div>
       </div>
@@ -238,6 +249,9 @@ export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "
   .step-head h3 { margin: 2px 0 0; font-size: 15.5px; }
   .ts-btn { border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
   .ts-btn:hover { background: #dbeafe; }
+  .audio-btn { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+  .audio-btn:hover { background: #dcfce7; }
+  .step-narration { margin: 5px 0 0; font-size: 13px; color: #334155; background: #f8fafc; border-left: 3px solid #38bdf8; padding: 5px 9px; border-radius: 4px; line-height: 1.45; }
   .step-note { margin: 4px 0 0; font-size: 13px; color: #64748b; }
   .step-card img { width: 100%; border-radius: 10px; border: 1px solid #e2e8f0; display: block; }
   .foot { text-align: center; color: #94a3b8; font-size: 12px; margin-top: 24px; }
@@ -250,8 +264,18 @@ export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "
       <h1>${safeTitle}</h1>
       <p>${safeIntro}</p>
     </div>
-    <button class="play-btn" id="playBtn" onclick="toggleDemo()">▶️ 自动演示播放</button>
+    <button class="play-btn" id="playBtn" onclick="toggleDemo()">▶️ ${hasAnyAudio ? "有声自动演示" : "自动演示播放"}</button>
   </header>
+  ${
+    hasAnyAudio
+      ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:12.5px;color:#475569;">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" id="voiceSyncChk" checked />
+            <span>🔊 开启 AI 语音讲解（${hasVideo ? "播到对应步骤自动讲解，未说完自动暂停画面防叠音" : "每步播完语音自动翻页"}）</span>
+          </label>
+        </div>`
+      : ""
+  }
   ${videoSectionHtml}
   ${slideStageHtml}
   ${stepsHtml}
@@ -260,12 +284,51 @@ export function buildOfflineTutorialHtml({ title, intro, steps, videoDataUrl = "
 <script>
 const SUBTITLES = ${safeJson(subtitles)};
 const SLIDES = ${safeJson(slideData)};
+const INTRO_AUDIO = ${safeJson(introAudioDataUrl || "")};
 const videoEl = document.getElementById('tutVideo');
 const videoSubEl = document.getElementById('videoSubtitleBar');
-let slideTimer = null, slideIdx = 0, slidePaused = false;
+const voiceSyncChk = document.getElementById('voiceSyncChk');
+let slideTimer = null, slideIdx = 0, slidePaused = false, activeAudio = null, lastSpokenStep = -1;
 
 function highlightStepCard(stepIdx) {
   document.querySelectorAll('.step-card').forEach((c, i) => c.classList.toggle('playing', i === stepIdx));
+}
+
+function stopActiveAudio() {
+  if (activeAudio) {
+    try { activeAudio.pause(); activeAudio.currentTime = 0; } catch {}
+    activeAudio = null;
+  }
+}
+
+function playAudioSrc(src, onEnded) {
+  stopActiveAudio();
+  if (!src) {
+    if (onEnded) onEnded();
+    return null;
+  }
+  const a = new Audio(src);
+  activeAudio = a;
+  a.onended = () => {
+    if (activeAudio === a) activeAudio = null;
+    if (onEnded) onEnded();
+  };
+  a.onerror = () => {
+    if (activeAudio === a) activeAudio = null;
+    if (onEnded) onEnded();
+  };
+  a.play().catch(() => {
+    if (activeAudio === a) activeAudio = null;
+    if (onEnded) onEnded();
+  });
+  return a;
+}
+
+function playStepAudio(idx) {
+  const s = SLIDES[idx];
+  if (!s || !s.audio) return;
+  highlightStepCard(idx);
+  playAudioSrc(s.audio);
 }
 
 if (videoEl && videoSubEl) {
@@ -276,11 +339,31 @@ if (videoEl && videoSubEl) {
       videoSubEl.textContent = cue.text;
       videoSubEl.classList.remove('hidden');
       highlightStepCard(cue.stepIdx);
+      const voiceOn = !voiceSyncChk || voiceSyncChk.checked;
+      const slide = SLIDES[cue.stepIdx];
+      if (voiceOn && slide && slide.audio && lastSpokenStep !== cue.stepIdx && !videoEl.paused) {
+        lastSpokenStep = cue.stepIdx;
+        videoEl.pause();
+        playAudioSrc(slide.audio, () => {
+          if (videoEl && !videoEl.ended) {
+            videoEl.play().catch(() => {});
+          }
+        });
+      }
     } else {
       videoSubEl.classList.add('hidden');
     }
   });
+  videoEl.addEventListener('seeked', () => {
+    lastSpokenStep = -1;
+    stopActiveAudio();
+  });
+  videoEl.addEventListener('pause', () => {
+    // 只有用户主动暂停时才停止旁白，智能等待旁白时不打断 activeAudio
+  });
   videoEl.addEventListener('ended', () => {
+    stopActiveAudio();
+    lastSpokenStep = -1;
     const btn = document.getElementById('playBtn');
     if (btn) btn.textContent = '▶️ 自动演示播放';
   });
@@ -288,6 +371,8 @@ if (videoEl && videoSubEl) {
 
 function seekVideo(sec) {
   if (!videoEl) return;
+  lastSpokenStep = -1;
+  stopActiveAudio();
   videoEl.currentTime = Math.max(0, sec - 0.4);
   videoEl.play().catch(() => {});
   videoEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -302,52 +387,74 @@ function renderSlide() {
   highlightStepCard(slideIdx);
 }
 
-function startSlideTimer() {
-  if (slideTimer) clearInterval(slideTimer);
-  slideTimer = setInterval(() => {
+function scheduleNextSlide() {
+  if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+  stopActiveAudio();
+  if (slidePaused || !SLIDES.length) return;
+  const s = SLIDES[slideIdx];
+  const voiceOn = !voiceSyncChk || voiceSyncChk.checked;
+  const goNext = () => {
+    if (slidePaused) return;
     slideIdx = (slideIdx + 1) % SLIDES.length;
     renderSlide();
-  }, 3000);
+    scheduleNextSlide();
+  };
+  if (voiceOn && s && s.audio) {
+    playAudioSrc(s.audio, () => {
+      slideTimer = setTimeout(goNext, 450);
+    });
+  } else {
+    slideTimer = setTimeout(goNext, 3000);
+  }
+}
+
+function startSlideTimer() {
+  scheduleNextSlide();
 }
 
 function stepSlide(delta) {
   if (!SLIDES.length) return;
   slideIdx = (slideIdx + delta + SLIDES.length) % SLIDES.length;
   renderSlide();
-  if (!slidePaused) startSlideTimer();
+  if (!slidePaused) scheduleNextSlide();
 }
 
 function toggleSlidePause() {
   slidePaused = !slidePaused;
   const pBtn = document.getElementById('slidePauseBtn');
   if (slidePaused) {
-    if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
+    if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+    stopActiveAudio();
     if (pBtn) pBtn.textContent = '▶ 继续';
   } else {
-    startSlideTimer();
+    scheduleNextSlide();
     if (pBtn) pBtn.textContent = '⏸ 暂停';
   }
 }
 
 function stopDemo() {
-  if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
+  if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+  stopActiveAudio();
+  lastSpokenStep = -1;
   slidePaused = false;
   document.getElementById('slideStage')?.classList.add('hidden');
   if (videoEl && !videoEl.paused) videoEl.pause();
   highlightStepCard(-1);
   const btn = document.getElementById('playBtn');
-  if (btn) btn.textContent = '▶️ 自动演示播放';
+  if (btn) btn.textContent = '▶️ ' + (INTRO_AUDIO || SLIDES.some((x) => x.audio) ? '有声自动演示' : '自动演示播放');
 }
 
 function toggleDemo() {
   const btn = document.getElementById('playBtn');
   if (videoEl) {
-    if (videoEl.paused) {
+    if (videoEl.paused && !activeAudio) {
       if (videoEl.ended) videoEl.currentTime = 0;
+      lastSpokenStep = -1;
       videoEl.play().catch(() => {});
       videoEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (btn) btn.textContent = '⏸️ 暂停演示';
     } else {
+      stopActiveAudio();
       videoEl.pause();
       if (btn) btn.textContent = '▶️ 自动演示播放';
     }
@@ -364,7 +471,14 @@ function toggleDemo() {
   stage.classList.remove('hidden');
   stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
   renderSlide();
-  startSlideTimer();
+  const voiceOn = !voiceSyncChk || voiceSyncChk.checked;
+  if (voiceOn && INTRO_AUDIO) {
+    playAudioSrc(INTRO_AUDIO, () => {
+      if (!slidePaused) scheduleNextSlide();
+    });
+  } else {
+    scheduleNextSlide();
+  }
   if (btn) btn.textContent = '⏹️ 停止演示';
 }
 </script>
@@ -398,9 +512,10 @@ function drawSubtitleBar(ctx, width, height, stepText) {
 }
 
 /**
- * 纯前端 Canvas + MediaRecorder 合成 HD 1280x720 动效聚焦字幕教程视频 (.webm)
+ * 纯前端 Canvas + AudioContext + MediaRecorder 合成 HD 1280x720 有声动效聚焦字幕教程视频 (.webm)
+ * - 若步骤含 audioBlob，自动解码并合入音轨，且每一步画面停留时长严格跟随语音时长（绝不抢话/截断）
  */
-export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3.2, onProgress = null }) {
+export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3.2, introAudioBlob = null, onProgress = null }) {
   if (typeof MediaRecorder === "undefined") {
     throw new Error("当前浏览器不支持 MediaRecorder 视频合成");
   }
@@ -412,13 +527,59 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
   canvas.height = height;
   const ctx = canvas.getContext("2d");
 
-  const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+  const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+    ? "video/webm;codecs=vp9,opus"
+    : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+    ? "video/webm;codecs=vp8,opus"
+    : MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
     ? "video/webm;codecs=vp9"
     : MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
     ? "video/webm;codecs=vp8"
     : "video/webm";
 
-  const stream = canvas.captureStream(fps);
+  const hasAnyAudio =
+    (introAudioBlob instanceof Blob && introAudioBlob.size > 0) ||
+    steps.some((s) => s.audioBlob instanceof Blob && s.audioBlob.size > 0);
+
+  let audioCtx = null;
+  let audioDest = null;
+  let introAudioBuf = null;
+  const stepAudioBufs = [];
+
+  if (hasAnyAudio && typeof AudioContext !== "undefined") {
+    try {
+      audioCtx = new AudioContext();
+      if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
+      audioDest = audioCtx.createMediaStreamDestination();
+      if (introAudioBlob instanceof Blob && introAudioBlob.size > 0) {
+        try {
+          introAudioBuf = await audioCtx.decodeAudioData(await introAudioBlob.arrayBuffer());
+        } catch {}
+      }
+      for (const s of steps) {
+        if (s.audioBlob instanceof Blob && s.audioBlob.size > 0) {
+          try {
+            const ab = await s.audioBlob.arrayBuffer();
+            stepAudioBufs.push(await audioCtx.decodeAudioData(ab));
+          } catch {
+            stepAudioBufs.push(null);
+          }
+        } else {
+          stepAudioBufs.push(null);
+        }
+      }
+    } catch {
+      audioCtx = null;
+      audioDest = null;
+    }
+  }
+
+  const canvasStream = canvas.captureStream(fps);
+  const combinedTracks = [...canvasStream.getVideoTracks()];
+  if (audioDest?.stream?.getAudioTracks?.().length) {
+    combinedTracks.push(...audioDest.stream.getAudioTracks());
+  }
+  const stream = new MediaStream(combinedTracks);
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_800_000 });
   const chunks = [];
   recorder.ondataavailable = (e) => {
@@ -426,8 +587,21 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
   };
 
   const donePromise = new Promise((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+    recorder.onstop = () => {
+      if (audioCtx) audioCtx.close().catch(() => {});
+      resolve(new Blob(chunks, { type: mimeType }));
+    };
   });
+
+  const playAudioBuf = (buf) => {
+    if (!audioCtx || !audioDest || !buf) return;
+    try {
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioDest);
+      src.start();
+    } catch {}
+  };
 
   // 预加载全部步骤原图
   const loadedImgs = [];
@@ -447,8 +621,10 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
   const frameMs = Math.round(1000 / fps);
   const sleepFrame = () => new Promise((r) => setTimeout(r, frameMs));
 
-  // 1. 片头卡片 (1.4s)
-  const introFrames = Math.round(1.4 * fps);
+  // 1. 片头卡片（有片头配音时跟随配音时长）
+  const introDurationSec = introAudioBuf ? Math.max(1.6, introAudioBuf.duration + 0.35) : 1.4;
+  const introFrames = Math.round(introDurationSec * fps);
+  if (introAudioBuf) playAudioBuf(introAudioBuf);
   for (let f = 0; f < introFrames; f++) {
     const grad = ctx.createLinearGradient(0, 0, width, height);
     grad.addColorStop(0, "#0f172a");
@@ -468,19 +644,23 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
     await sleepFrame();
   }
 
-  // 2. 逐步骤渲染（平滑聚焦放大红圈 + 动态脉冲 + 底部字幕条）
-  const stepFrames = Math.round(secondsPerStep * fps);
+  // 2. 逐步骤渲染（平滑聚焦放大红圈 + 动态脉冲 + 底部字幕条 + 同步旁白音轨）
   for (let idx = 0; idx < steps.length; idx++) {
     const step = steps[idx];
     const img = loadedImgs[idx];
+    const audioBuf = stepAudioBufs[idx] || null;
+    const stepDurationSec = audioBuf ? Math.max(1.8, audioBuf.duration + 0.45) : secondsPerStep;
+    const stepFrames = Math.round(stepDurationSec * fps);
+
     if (onProgress) onProgress(Math.round(((idx + 0.2) / steps.length) * 100), idx + 1, steps.length);
+    if (audioBuf) playAudioBuf(audioBuf);
 
     const xRatio = Math.min(0.95, Math.max(0.05, (Number(step.xPct) || 50) / 100));
     const yRatio = Math.min(0.95, Math.max(0.05, (Number(step.yPct) || 50) / 100));
+    const subText = String(step.narration || step.caption || step.label || `第 ${idx + 1} 步`);
 
     for (let f = 0; f < stepFrames; f++) {
       const t = f / Math.max(1, stepFrames - 1);
-      // 前 30% 平滑放大至 1.18x 聚焦点击区域，后 70% 稳住展示
       const ease = t < 0.3 ? (t / 0.3) * (2 - t / 0.3) : 1;
       const zoom = 1 + 0.16 * ease;
 
@@ -493,7 +673,6 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
         const drawW = img.width * baseScale * zoom;
         const drawH = img.height * baseScale * zoom;
 
-        // 将视口平滑偏向点击位置
         const focusOffsetX = (0.5 - xRatio) * (drawW - width);
         const focusOffsetY = (0.5 - yRatio) * (drawH - availH);
         const dx = (width - drawW) / 2 + (drawW > width ? focusOffsetX * ease : 0);
@@ -506,7 +685,7 @@ export async function synthesizeTutorialVideo({ title, steps, secondsPerStep = 3
         drawRedMarker(ctx, markerX, markerY, idx + 1, t * 2);
       }
 
-      drawSubtitleBar(ctx, width, height, `步骤 ${idx + 1}/${steps.length}：${step.caption || step.label}`);
+      drawSubtitleBar(ctx, width, height, `步骤 ${idx + 1}/${steps.length}：${subText}`);
       await sleepFrame();
     }
   }

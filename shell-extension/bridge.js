@@ -902,6 +902,7 @@ window.addEventListener("message", async (event) => {
             func: () => {
               document.getElementById("__baize_replay_ring")?.remove();
               document.getElementById("__baize_replay_pill")?.remove();
+              document.querySelectorAll("[data-baize-ai-idx]").forEach((el) => el.removeAttribute("data-baize-ai-idx"));
             },
           })
           .catch(() => {});
@@ -909,9 +910,128 @@ window.addEventListener("message", async (event) => {
         return;
       }
 
+      if (op === "snapshot_interactive") {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            document.querySelectorAll("[data-baize-ai-idx]").forEach((el) => el.removeAttribute("data-baize-ai-idx"));
+            const isVisible = (el) => {
+              if (!el || el.nodeType !== 1) return false;
+              const r = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              return r.width > 8 && r.height > 8 && cs.visibility !== "hidden" && cs.display !== "none";
+            };
+            const candidates = Array.from(
+              document.querySelectorAll(
+                "a, button, input, textarea, select, [role='button'], [role='option'], [role='listitem'], [role='tab'], [contenteditable='true']"
+              )
+            ).filter(isVisible);
+            const items = [];
+            let idx = 1;
+            for (const el of candidates) {
+              if (idx > 120) break;
+              const tag = (el.tagName || "").toLowerCase();
+              const txt = (el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("title") || "")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 48);
+              const ph = (el.getAttribute("placeholder") || "").slice(0, 32);
+              const role = (el.getAttribute("role") || "").slice(0, 20);
+              const editable = el.getAttribute("contenteditable") === "true" || tag === "input" || tag === "textarea";
+              if (!txt && !ph && !editable) continue;
+              el.setAttribute("data-baize-ai-idx", String(idx));
+              items.push({ idx, tag, text: txt, role, placeholder: ph, editable });
+              idx++;
+            }
+            return { url: location.href, title: document.title || "", items };
+          },
+        });
+        reply(true, result || { url: tab.url || "", title: tab.title || "", items: [] });
+        return;
+      }
+
+      if (op === "click_ai_idx") {
+        const aiIdx = Number(payload.idx);
+        if (!Number.isFinite(aiIdx) || aiIdx <= 0) {
+          reply(false, "无效的 AI 目标元素编号");
+          return;
+        }
+        const beforeTabIds = new Set((await chrome.tabs.query({ currentWindow: true })).map((t) => t.id));
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [aiIdx, String(payload.label || "")],
+          func: async (idx, label) => {
+            const target = document.querySelector(`[data-baize-ai-idx="${idx}"]`);
+            if (!target) return { ok: false, reason: "元素已消失" };
+            let pill = document.getElementById("__baize_replay_pill");
+            if (!pill) {
+              pill = document.createElement("div");
+              pill.id = "__baize_replay_pill";
+              Object.assign(pill.style, {
+                position: "fixed",
+                top: "12px",
+                right: "12px",
+                zIndex: "2147483647",
+                background: "rgba(124, 58, 237, 0.94)",
+                color: "#fff",
+                fontSize: "12px",
+                fontWeight: "700",
+                padding: "6px 12px",
+                borderRadius: "999px",
+                boxShadow: "0 4px 14px rgba(124,58,237,0.35)",
+                pointerEvents: "none",
+                fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+              });
+              document.documentElement.appendChild(pill);
+            }
+            pill.textContent = `🧠 AI 自愈点击：${label.slice(0, 26)}`;
+            target.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+            await new Promise((r) => setTimeout(r, 200));
+            const rect = target.getBoundingClientRect();
+            document.getElementById("__baize_replay_ring")?.remove();
+            const ring = document.createElement("div");
+            ring.id = "__baize_replay_ring";
+            Object.assign(ring.style, {
+              position: "fixed",
+              left: `${Math.max(0, rect.left - 4)}px`,
+              top: `${Math.max(0, rect.top - 4)}px`,
+              width: `${rect.width + 8}px`,
+              height: `${rect.height + 8}px`,
+              border: "3px solid #7c3aed",
+              borderRadius: "8px",
+              background: "rgba(124, 58, 237, 0.14)",
+              zIndex: "2147483646",
+              pointerEvents: "none",
+            });
+            document.documentElement.appendChild(ring);
+            await new Promise((r) => setTimeout(r, 320));
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const evtInit = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
+            target.focus?.();
+            target.dispatchEvent(new PointerEvent("pointerdown", evtInit));
+            target.dispatchEvent(new MouseEvent("mousedown", evtInit));
+            target.dispatchEvent(new PointerEvent("pointerup", { ...evtInit, buttons: 0 }));
+            target.dispatchEvent(new MouseEvent("mouseup", { ...evtInit, buttons: 0 }));
+            target.click?.();
+            return { ok: true };
+          },
+        });
+        // 检测点击后是否打开了新标签页并自动激活跟随
+        await new Promise((r) => setTimeout(r, 450));
+        const afterTabs = await chrome.tabs.query({ currentWindow: true });
+        const newTab = afterTabs.find((t) => !beforeTabIds.has(t.id));
+        if (newTab?.id) {
+          await chrome.tabs.update(newTab.id, { active: true }).catch(() => {});
+        }
+        reply(true, { ...(result || { ok: false }), newTabId: newTab?.id || null });
+        return;
+      }
+
       const step = payload.step || {};
       const stepIndex = Number(payload.stepIndex) || 1;
       const totalSteps = Number(payload.totalSteps) || 1;
+      const beforeExecTabs = new Set((await chrome.tabs.query({ currentWindow: true })).map((t) => t.id));
 
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -932,8 +1052,8 @@ window.addEventListener("message", async (event) => {
                 if (isVisible(cand)) return cand;
               } catch {}
             }
-            // 2. 次选：按标签 + 文本内容匹配（兼容 React/Vue 动态 class）
-            if (st.text) {
+            // 2. 次选：按标签 + 文本内容匹配（兼容 React/Vue 动态 class；动态列表 first 模式跳过旧文本避免点错）
+            if (st.text && st.listMode !== "first") {
               const want = String(st.text).trim();
               const sel = st.tag && ["button", "a", "input", "textarea", "select", "li", "label", "span", "div"].includes(st.tag)
                 ? st.tag
@@ -1018,7 +1138,30 @@ window.addEventListener("message", async (event) => {
           document.documentElement.appendChild(ring);
           await new Promise((r) => setTimeout(r, 420));
 
-          if (st.action === "input") {
+          if (st.action === "paste_rich" || target.getAttribute?.("contenteditable") === "true") {
+            target.focus?.();
+            const val = String(st.value ?? "");
+            // 先尝试用 ClipboardEvent('paste') 保留富文本结构（兼容公众号/飞书编辑器）
+            try {
+              const dt = new DataTransfer();
+              if (/<[a-z][\s\S]*>/i.test(val)) {
+                dt.setData("text/html", val);
+                const tmp = document.createElement("div");
+                tmp.innerHTML = val;
+                dt.setData("text/plain", tmp.innerText || tmp.textContent || "");
+              } else {
+                dt.setData("text/plain", val);
+              }
+              const pasteEvt = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt });
+              const notCancelled = target.dispatchEvent(pasteEvt);
+              if (notCancelled && (target.innerText || "").trim().length === 0) {
+                document.execCommand?.("insertText", false, val);
+              }
+            } catch {
+              document.execCommand?.("insertText", false, val);
+            }
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+          } else if (st.action === "input") {
             if (st.isPassword) {
               return { ok: true, skippedPassword: true };
             }
@@ -1056,7 +1199,14 @@ window.addEventListener("message", async (event) => {
           return { ok: true };
         },
       });
-      reply(true, result || { ok: false });
+      // 若点击操作打开了新标签页（如公众号文章编辑器），自动切过去以便后续步骤继续
+      await new Promise((r) => setTimeout(r, 380));
+      const afterExecTabs = await chrome.tabs.query({ currentWindow: true });
+      const openedTab = afterExecTabs.find((t) => !beforeExecTabs.has(t.id));
+      if (openedTab?.id) {
+        await chrome.tabs.update(openedTab.id, { active: true }).catch(() => {});
+      }
+      reply(true, { ...(result || { ok: false }), newTabId: openedTab?.id || null });
       return;
     }
 
